@@ -1,0 +1,10 @@
+# Vídeos de terceiros e gerados não vão para o git (pesados / direitos de terceiros)
+baixados/*
+revisao/*
+aprovados/*
+prontos/**/*
+!*/.gitkeep
+!prontos/*/
+!prontos/*/.gitkeep
+# historico/*.json É versionado: é o que lembra quais vídeos já foram usados
+historico/*.tmp
