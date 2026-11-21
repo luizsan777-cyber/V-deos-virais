@@ -39,9 +39,20 @@ de baixo, porque a área abaixo do cabeçalho é mais "larga" que 9:16). Vídeo 
 Ajustes de imagem são leves (contraste +3%, saturação +5%, nitidez mínima). Aumentar a resolução
 **não** melhora a qualidade real do original.
 
-Triagem: lê título, descrição e hashtags e marca alertas (briga, xingamento, nudez, sangue/machucado,
-perigo). Imagem e áudio **não** são analisados automaticamente, então todo vídeo fica como "revisão
-necessária" até você aprovar. Os `*_quadros.jpg` mostram 6 quadros de cada vídeo para facilitar.
+## Regras do canal: brigas e xingamentos
+- **Briga não entra.** Se o título/descrição/hashtag fala de briga, o vídeo é rejeitado na hora.
+  Se a FALA sugere briga ("separa", "solta ele", "para de bater"...), ele fica com ALERTA. O Claude
+  olha os 12 quadros de cada vídeo (`*_quadros.jpg`) e rejeita os que mostram briga:
+  `rejeitar NOME --motivo "briga"`. Quadros podem não pegar uma briga muito rápida: a palavra final é sua.
+- **Xingamento leva "piii".** Na triagem o áudio é transcrito (faster-whisper, modelo `small`, offline
+  depois do 1º download) com o tempo de cada palavra. Palavrões (porra, caralho, desgraça, merda,
+  tomar no cu, vai se foder, filho da puta, puta que pariu, fdp, pqp...) são silenciados e cobertos por
+  um bip de 1 kHz na compilação. O original em `baixados/` não é alterado.
+  Limites: gírias novas, fala embolada, gritaria ou música alta podem escapar. A transcrição de cada
+  vídeo fica em `revisao/*_fala.txt` e os bips em `LEIA_revisao.md` para você conferir.
+  Palavrão escrito na TELA (legenda do vídeo original) não é coberto.
+- Nudez, sangue, machucados e perigo: alerta pelo texto + revisão visual dos quadros; nada é dado como
+  "liberado" automaticamente.
 
 ## Instalar no Android (Termux)
 1. Instale o **Termux pelo F-Droid** (a versão da Play Store está desatualizada).
@@ -49,7 +60,8 @@ necessária" até você aprovar. Os `*_quadros.jpg` mostram 6 quadros de cada v�
    ```
    termux-setup-storage          # toque em "Permitir" no aviso de armazenamento
    pkg update && pkg install python ffmpeg python-pillow
-   pip install yt-dlp
+   pip install yt-dlp faster-whisper   # faster-whisper pode não instalar no Termux; aí os
+                                       # xingamentos ficam como "áudio não transcrito"
    mkdir -p ~/storage/shared/SHORTS && cp shorts.py ~/storage/shared/SHORTS/
    cd ~/storage/shared/SHORTS
    python3 shorts.py verificar

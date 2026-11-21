@@ -251,12 +251,98 @@ def cmd_baixar(a) -> int:
     return 0 if ok else 1
 
 
+
+# ----------------------------------------------------------------------------- xingamentos (piii)
+import unicodedata
+
+def _norm_frase(t: str) -> str:
+    return " ".join(_norm(x) for x in t.split() if _norm(x))
+
+
+def _norm(t: str) -> str:
+    t = unicodedata.normalize("NFD", t.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-z0-9*]", "", t)
+
+# palavra inteira (normalizada, sem acento) -> casa por regex completo
+XINGA_PALAVRAS = [
+    r"porr(a|as|inha)", r"caralh\w*", r"krl", r"desgrac\w*", r"merd\w*", r"put(a|as|o|os|aria|eiro)",
+    r"fod\w*", r"fud\w*", r"cu", r"cuzao\w*", r"cuzinho", r"buceta\w*", r"boceta\w*", r"bct",
+    r"cacete", r"arrombad\w*", r"viad\w*", r"bosta\w*", r"fdp", r"pqp", r"vsf", r"tnc", r"vtnc",
+    r"piroca\w*", r"corno\w*", r"vagabund\w*", r"piranha\w*", r"babaca\w*",
+    r"otari\w*", r"escrot\w*", r"cusao", r"caceta", r"\w*\*+\w*",   # whisper às vezes escreve p***
+]
+# expressões de várias palavras: o trecho INTEIRO recebe piii
+_CU = r"(cu|cul|cuh|ku|kul|koo|qu)"
+# expressões de várias palavras (regex por palavra, tolerante a erros da transcrição): trecho INTEIRO leva piii
+XINGA_FRASES = [[r"toma(r)?", r"n(o|u)", r"(seu)?", _CU], [r"toma(r)?", r"n(o|u)", _CU],
+                [r"vai", r"(se|si|te|ti)", r"(f|ph)(o|u)de(r)?"], [r"filh(o|a)", r"(da|de)", r"puta"],
+                [r"fi", r"(da|de)", r"puta"], [r"puta", r"que", r"(pariu|o pariu|pario)"],
+                [r"puta", r"merda"], [r"n(o|u)", _CU], [r"no", r"seu", _CU]]
+XINGA_FRASES = [[f for f in fr if f != r"(seu)?"] for fr in XINGA_FRASES]
+_XRE = re.compile("^(" + "|".join(XINGA_PALAVRAS) + ")$")
+# palavras faladas que sugerem briga (só alerta)
+BRIGA_FALA = ["briga", "porrada", "soco", "socos", "bate", "bateu", "apanha", "apanhou", "separa", "solta ele",
+              "solta", "para de bater", "chama a policia", "mata", "pancada"]
+
+_MODELO = None
+
+def transcrever(video: Path) -> tuple[list[dict] | None, str]:
+    """Retorna (palavras com tempos, texto). None se o motor de transcrição não estiver disponível."""
+    global _MODELO
+    try:
+        from faster_whisper import WhisperModel
+    except Exception:
+        return None, ""
+    if _MODELO is None:
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        _MODELO = WhisperModel(os.environ.get("SHORTS_WHISPER", "small"), device="cpu", compute_type="int8")
+    import numpy as np
+    # decodifica com o ffmpeg do sistema (evita incompatibilidades do PyAV)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+                        "-f", "f32le", "-"], capture_output=True)
+    if r.returncode != 0:
+        return None, ""
+    audio = np.frombuffer(r.stdout, dtype=np.float32)
+    if audio.size < 1600:
+        return [], ""
+    try:
+        segs, _ = _MODELO.transcribe(audio, language="pt", word_timestamps=True, vad_filter=True,
+                                     condition_on_previous_text=False)
+        segs = list(segs)
+    except Exception as e:
+        print(f"    (transcrição falhou: {e}) — marcado como áudio não verificado")
+        return None, ""
+    palavras, texto = [], []
+    for sg in segs:
+        texto.append(sg.text.strip())
+        for w in sg.words or []:
+            palavras.append({"p": w.word.strip(), "i": round(w.start, 2), "f": round(w.end, 2)})
+    return palavras, " ".join(texto)
+
+
+def achar_xingamentos(palavras: list[dict]) -> list[dict]:
+    n = [_norm(w["p"]) for w in palavras]
+    marcas, usado = [], set()
+    for frase in XINGA_FRASES:
+        k = len(frase)
+        for i in range(len(n) - k + 1):
+            if all(re.fullmatch(fr, t) for fr, t in zip(frase, n[i:i + k])) and \
+                    not any(j in usado for j in range(i, i + k)):
+                marcas.append({"palavra": " ".join(w["p"] for w in palavras[i:i + k]),
+                               "i": palavras[i]["i"], "f": palavras[i + k - 1]["f"]})
+                usado.update(range(i, i + k))
+    for i, t in enumerate(n):
+        if i not in usado and t and _XRE.match(t):
+            marcas.append({"palavra": palavras[i]["p"], "i": palavras[i]["i"], "f": palavras[i]["f"]})
+    return sorted(marcas, key=lambda m: m["i"])
+
 # ----------------------------------------------------------------------------- triagem
 def folha_de_quadros(video: Path, dur: float, destino: Path) -> bool:
-    """6 quadros lado a lado para revisão visual (por você ou pelo Claude)."""
-    n = 6
+    """12 quadros (grade 4x3) para revisão visual de brigas etc. (por você ou pelo Claude)."""
+    n = 12
     passo = max(dur / (n + 1), 0.1)
-    vf = f"fps=1/{passo:.3f},scale=240:-2,tile={n}x1:padding=4:color=black"
+    vf = f"fps=1/{passo:.3f},scale=220:-2,tile=4x3:padding=4:color=black"
     r = run(["ffmpeg", "-y", "-v", "error", "-ss", f"{passo/2:.2f}", "-i", str(video), "-vf", vf,
              "-frames:v", "1", "-q:v", "4", str(destino)])
     return r.returncode == 0 and destino.exists()
@@ -300,15 +386,40 @@ def cmd_triagem(_a) -> int:
         # cópia para revisão; o original em baixados/ fica intacto
         shutil.copy2(v, P["revisao"] / v.name)
         folha_de_quadros(v, s["duracao"], P["revisao"] / f"{v.stem}_quadros.jpg")
+        # áudio: transcrição com tempos de cada palavra -> xingamentos recebem piii na compilação
+        info["bips"], info["fala"] = [], ""
+        if s["tem_audio"]:
+            palavras, texto = transcrever(v)
+            if palavras is None:
+                info["audio_verificado"] = False
+            else:
+                info["audio_verificado"] = True
+                info["fala"] = texto
+                info["bips"] = achar_xingamentos(palavras)
+                (P["revisao"] / f"{v.stem}_fala.txt").write_text(texto + "\n", encoding="utf-8")
+                tn = " " + _norm_frase(texto) + " "
+                if any(" " + _norm_frase(b) + " " in tn for b in BRIGA_FALA):
+                    alertas = sorted(set(alertas) | {"briga (pela fala)"})
+        else:
+            info["audio_verificado"] = True
+        info["alertas_texto"] = alertas
+        briga = any(a_.startswith("briga") for a_ in alertas)
         info["status"] = "revisao"
-        info["triagem"] = ("revisão necessária — análise automática só lê título/descrição/hashtags; "
-                           "imagem e áudio não foram analisados automaticamente")
+        info["triagem"] = ("revisão necessária — imagem NÃO analisada automaticamente (veja _quadros.jpg)"
+                           + ("" if info.get("audio_verificado") else "; áudio NÃO transcrito"))
         if alertas:
             info["triagem"] = "ALERTA (" + ", ".join(alertas) + ") — " + info["triagem"]
+        if briga and "briga/violência" in alertas:
+            # regra do canal: briga não entra. Título/hashtag de briga -> rejeitado (arquivo continua em revisao/)
+            info.update({"status": "rejeitado", "motivo": "briga (título/descrição/hashtag)",
+                         "rejeitado_em": agora()})
         reg[v.name] = info
         novos += 1
+        xs = ", ".join(b["palavra"] for b in info["bips"])
         print(f"  {v.name}: {s['duracao']:.1f}s {info['resolucao']} áudio={'sim' if s['tem_audio'] else 'NÃO'}"
-              f"{'  ALERTA: ' + ', '.join(alertas) if alertas else ''}")
+              f"{'  ALERTA: ' + ', '.join(alertas) if alertas else ''}"
+              f"{'  PIII: ' + xs if xs else ''}"
+              f"{'  -> REJEITADO (briga)' if info['status'] == 'rejeitado' else ''}")
     gravar_json(REG, reg)
     gerar_relatorio_revisao(reg)
     print(f"\n{novos} vídeo(s) novos em {P['revisao']} — todos marcados como 'revisão necessária'.")
@@ -321,9 +432,18 @@ def gerar_relatorio_revisao(reg: dict) -> None:
     for nome, i in sorted(reg.items()):
         if i.get("status") != "revisao":
             continue
+        piii = ", ".join(f"{b['palavra']} ({b['i']}s)" for b in i.get("bips", []))
+        if not piii:
+            piii = "nenhum xingamento ouvido" if i.get("audio_verificado") else "áudio não transcrito"
         linhas.append(f"- **{nome}** — {i.get('duracao')}s, {i.get('resolucao')}, áudio: "
                       f"{'sim' if i.get('tem_audio') else 'não'}\n  - origem: {i.get('origem')}\n"
-                      f"  - triagem: {i.get('triagem')}\n  - música informada: {i.get('musica_informada')}")
+                      f"  - triagem: {i.get('triagem')}\n  - música informada: {i.get('musica_informada')}\n"
+                      f"  - piii em: {piii}\n"
+                      f"  - fala: {i.get('fala', '')[:300]}")
+    rej = [(n, i) for n, i in sorted(reg.items()) if i.get("status") == "rejeitado"]
+    if rej:
+        linhas += ["", "# Rejeitados (não entram nas compilações; arquivos NÃO foram apagados)", ""]
+        linhas += [f"- {n}: {i.get('motivo', '')}" for n, i in rej]
     (P["revisao"] / "LEIA_revisao.md").write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 
@@ -359,7 +479,8 @@ def cmd_rejeitar(a) -> int:
     for ident in a.ids:
         nome = achar(reg, ident)
         if nome:
-            reg[nome].update({"status": "rejeitado", "rejeitado_em": agora()})
+            reg[nome].update({"status": "rejeitado", "rejeitado_em": agora(),
+                              "motivo": a.motivo or reg[nome].get("motivo", "rejeitado na revisão")})
             print(f"  rejeitado: {nome} (nenhum arquivo apagado)")
     gravar_json(REG, reg)
     gerar_relatorio_revisao(reg)
@@ -381,7 +502,17 @@ def codificar_trecho(video: Path, info: dict, moldura: Path, frac: float, W: int
           "[b][m]overlay=0:0:format=auto,format=yuv420p[out]")
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-loop", "1", "-i", str(moldura)]
     if info["tem_audio"]:
-        amap = ["-map", "0:a:0", "-af", "aresample=44100,aformat=channel_layouts=stereo"]
+        base = "[0:a]aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo"
+        bips = [(max(0.0, b["i"] - 0.06), b["f"] + 0.06) for b in info.get("bips", [])]
+        if bips:  # piii: silencia a palavra e toca um tom de 1 kHz por cima
+            cond = "+".join(f"between(t,{x:.2f},{y:.2f})" for x, y in bips)
+            vf += (f";{base},volume=0:enable='{cond}'[a0];"
+                   f"sine=f=1000:r=44100,aformat=sample_rates=44100:channel_layouts=stereo,"
+                   f"volume=0.35,volume=0:enable='not({cond})'[tom];"
+                   "[a0][tom]amix=inputs=2:duration=first:normalize=0[aout]")
+        else:
+            vf += f";{base}[aout]"
+        amap = ["-map", "[aout]"]
     else:  # sem áudio: silêncio, para a compilação não quebrar
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
         amap = ["-map", "2:a"]
@@ -532,7 +663,7 @@ def main() -> int:
     b.set_defaults(f=cmd_baixar)
     sp.add_parser("triagem").set_defaults(f=cmd_triagem)
     ap_ = sp.add_parser("aprovar"); ap_.add_argument("ids", nargs="+"); ap_.set_defaults(f=cmd_aprovar)
-    rj = sp.add_parser("rejeitar"); rj.add_argument("ids", nargs="+"); rj.set_defaults(f=cmd_rejeitar)
+    rj = sp.add_parser("rejeitar"); rj.add_argument("ids", nargs="+"); rj.add_argument("--motivo", default=""); rj.set_defaults(f=cmd_rejeitar)
     c = sp.add_parser("compilar")
     c.add_argument("--resolucao", type=int, choices=[720, 1080], default=720)
     c.add_argument("--meta", type=float, default=70.0)
