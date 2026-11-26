@@ -7,6 +7,14 @@ description: Animação 2D cinematográfica em preto e branco para histórias fi
 
 Use português do Brasil e trabalhe com histórias e personagens fictícios. Mantenha a identidade de cada personagem entre planos. Aplique a câmera definida na solicitação. Para um teste, renderize somente a ação pedida na duração especificada.
 
+## Personagens e figurinos no pacote
+
+Para cenas com Luís, Francisco (Véi) ou Allyson, abra o [índice de personagens](assets/personagens/indice.md). Os desenhos estão no próprio ZIP, dentro de `assets/personagens/`. Abra os PNGs usando os caminhos relativos à pasta deste SKILL.md.
+
+Quando o pedido for Luís de costas, use a vista da direita em `assets/personagens/luis-modelo.png`. A camisa do Flamengo, a bermuda e os chinelos são o figurino padrão. As opções de regata, polo e camiseta estão em `assets/personagens/luis-figurinos.png`.
+
+O renderizador do teste rápido tem seu próprio desenho de personagem fictício. Em um pedido com Luís ou outra vista da câmera, use a prancha correspondente e adapte a animação para aquele desenho e trajetória antes de exportar o vídeo.
+
 ## Teste rápido de cinco segundos
 
 Quando o pedido for o teste do personagem andando com a câmera subindo em estilo drone, use o script incluído e o cenário de amostra. Execute da pasta da habilidade:
