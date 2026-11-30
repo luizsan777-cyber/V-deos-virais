@@ -43,6 +43,7 @@ def main():
     grupo.add_argument('--diagnostico', action='store_true')
     parser.add_argument('--saida', type=Path)
     parser.add_argument('--cenario', choices=['bancada', 'central'], default='bancada')
+    parser.add_argument('--motion', action='store_true', help='Usar tipografia animada, pop-up e cortes de motion graphics')
     parser.add_argument('--largura', type=int, choices=[540, 720, 1080], default=720)
     args = parser.parse_args()
     exe = conferir()
@@ -69,16 +70,32 @@ def main():
             escala = 2
             im = Image.new('RGBA', (332 * escala, 390 * escala))
             flags = [float(args.pose == p) for p in ('toque', 'apontar', 'comemorar')]
-            Pico(ATIVOS / 'pico').desenhar(im, 3.45, 0j, escala, *flags)
+            if args.motion:
+                from droid import Droid
+                toque, apontar, alegria = flags
+                Droid(ATIVOS / 'droid').desenhar(
+                    im, 3.45, complex(28,85), escala, sinal=toque,
+                    alegria=alegria, olhar=-max(toque, apontar)
+                )
+            else:
+                Pico(ATIVOS / 'pico').desenhar(im, 3.45, 0j, escala, *flags)
             im.save(tmp, 'PNG')
             publicar(tmp, out)
             print(out)
             return
-        filme = Filme(ep, args.largura, args.cenario)
+        if args.motion:
+            from motion import FilmeMotion
+            filme = FilmeMotion(ep, args.largura, args.cenario)
+        else:
+            filme = Filme(ep, args.largura, args.cenario)
         fx = pasta / 'batidas.wav'
         eventos = [(ep.abre, 460, 0.11), (ep.abre + 0.21, 720, 0.12)]
         eventos.extend((t, 480 + i * 46, 0.13) for i, t in enumerate(ep.batidas))
         eventos.extend([(ep.revela + 0.16, 630, 0.14), (ep.revela + 0.36, 840, 0.23)])
+        if args.motion:
+            eventos.extend([(0.09, 149, .20), (.34, 200, .14), (ep.batidas[0]-.125, 220, .19)])
+            eventos.extend((tempo-.035, 160+20*i, .14) for i, tempo in enumerate(ep.batidas))
+            eventos.extend([(filme.abre_resultado, 196, .22), (filme.abre_resultado+.90, 742, .12)])
         som(eventos, ep.duracao, fx)
         cmd=[exe,"-nostdin","-hide_banner","-loglevel","error","-filter_threads","2",
              "-f","rawvideo","-pix_fmt","rgb24","-video_size",f"{filme.w}x{filme.h}","-framerate","30","-i","pipe:0",

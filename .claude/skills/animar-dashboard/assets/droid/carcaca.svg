@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="600" height="600">
+  <defs>
+    <linearGradient id="casco" x1="0" y1="0" x2=".91" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#e9ff9d"/>
+      <stop offset=".28" stop-color="#acdd85"/>
+      <stop offset=".70" stop-color="#518f6d"/>
+      <stop offset="1" stop-color="#224448"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#699080"/>
+      <stop offset=".43" stop-color="#283b43"/>
+      <stop offset="1" stop-color="#142125"/>
+    </linearGradient>
+    <linearGradient id="vidro" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#0d191e"/>
+      <stop offset=".7" stop-color="#192c37"/>
+      <stop offset="1" stop-color="#293845"/>
+    </linearGradient>
+    <linearGradient id="placa" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#b9d090"/>
+      <stop offset="1" stop-color="#638d75"/>
+    </linearGradient>
+  </defs>
+  <!-- Núcleo único, sem apêndices. -->
+  <path d="M75 173H225L210 229 188 253H108L88 230Z" fill="#111a21" stroke="#0d151b" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M80 174H221L210 221 188 241H110L91 222Z" fill="url(#metal)" stroke="#6b9483" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M109 186h93l-23 34h-54l-19-18z" fill="#142225" stroke="#869785" stroke-width="1.6"/>
+  <path d="M118 188h78l-17 17h-52z" fill="url(#placa)"/>
+  <path d="M110 231h16m51 0h17" stroke="#4e7869" stroke-width="2" stroke-linecap="round"/>
+  <path d="M134 237h31l-6 8h-19Z" fill="#90dba8"/>
+  <path d="M97 208l7 12 9 7m89-19-7 12-9 7" fill="none" stroke="#b7d397" stroke-width="2" stroke-linecap="round" opacity=".75"/>
+  <!-- A cúpula e as duas antenas preservam a leitura de Android. -->
+  <path d="M46 153C46 97 89 56 150 56s104 41 104 97v20q0 13-13 13H59q-13 0-13-13Z" fill="#111f27" stroke="#0b141c" stroke-width="5"/>
+  <path d="M46 151C46 97 90 56 150 56s104 41 104 95v12q0 14-13 14H59q-13 0-13-14Z" fill="url(#casco)" stroke="#1d3c3b" stroke-width="3"/>
+  <path d="M57 129c12-32 37-56 86-63m17-.4h11m9 2h7" fill="none" stroke="#f3ffc6" stroke-width="2.5" stroke-linecap="round" opacity=".78"/>
+  <path d="M68 144q5-24 34-33c25-8 70-8 97 0q32 9 34 33v11q-2 10-12 10H80q-12-1-12-11Z" fill="#254947" stroke="#375f52" stroke-width="6"/>
+  <path d="M71 143q5-22 33-29c28-7 65-7 92 0q29 7 34 29v11q0 8-9 8H80q-9-1-9-9Z" fill="url(#vidro)" stroke="#b7d79c" stroke-width="1.5"/>
+  <path d="M76 141q8-18 33-22 19-3 43-3" fill="none" stroke="#9ed6ca" stroke-width="1.5" stroke-linecap="round" opacity=".30"/>
+  <path d="M54 171h191M73 177h25m96 0h45" stroke="#d1eeb4" stroke-width="1.4" stroke-linecap="round" opacity=".45"/>
+  <path d="M222 95l6 5m-12-10 3 3" stroke="#ecb96b" stroke-width="2" stroke-linecap="round"/>
+</svg>
