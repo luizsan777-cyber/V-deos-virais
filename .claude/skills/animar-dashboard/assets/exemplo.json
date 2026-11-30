@@ -1,0 +1,38 @@
+{
+  "titulo": "Espaço no celular",
+  "pergunta": [
+    "Quanto espaço",
+    "dá pra liberar?"
+  ],
+  "metrica": "Espaço ocupado",
+  "resultado": "Espaço liberado",
+  "origem": "Simulação",
+  "unidade": "GB",
+  "antes": "12.00",
+  "itens": [
+    {
+      "nome": "Vídeos offline",
+      "valor": "1.50"
+    },
+    {
+      "nome": "Mapas salvos",
+      "valor": "1.25"
+    },
+    {
+      "nome": "Downloads",
+      "valor": "1.00"
+    },
+    {
+      "nome": "Cache",
+      "valor": "0.75"
+    }
+  ],
+  "titulo_painel": [
+    "O que saiu",
+    "da memória?"
+  ],
+  "titulo_resultado": [
+    "Veja quanto",
+    "foi liberado."
+  ]
+}
