@@ -76,8 +76,9 @@ def main():
             return
         filme = Filme(ep, args.largura, args.cenario)
         fx = pasta / 'batidas.wav'
-        eventos = [(ep.abre - 0.06, 400, 0.13)] + [(t + 0.02, 470 + i * 67, 0.1) for i, t in enumerate(ep.batidas)]
-        eventos.extend([(ep.revela + 0.23, 630, 0.17), (ep.revela + 0.4, 914, 0.28)])
+        eventos = [(ep.abre, 460, 0.11), (ep.abre + 0.21, 720, 0.12)]
+        eventos.extend((t, 480 + i * 46, 0.13) for i, t in enumerate(ep.batidas))
+        eventos.extend([(ep.revela + 0.16, 630, 0.14), (ep.revela + 0.36, 840, 0.23)])
         som(eventos, ep.duracao, fx)
         cmd=[exe,"-nostdin","-hide_banner","-loglevel","error","-filter_threads","2",
              "-f","rawvideo","-pix_fmt","rgb24","-video_size",f"{filme.w}x{filme.h}","-framerate","30","-i","pipe:0",

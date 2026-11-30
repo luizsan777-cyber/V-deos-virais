@@ -5,18 +5,25 @@ from functools import lru_cache
 from pathlib import Path
 import math
 import json
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 from mascote import Pico, fase, mistura, pico, limitar
 
 ATIVOS = Path(__file__).resolve().parents[1] / 'assets'
-PAPEL="#f6efd8"
-MENTA="#91e5bc"
-AMBAR="#ffc587"
-NEVOA="#bad0c8"
-TINTA="#183531"
-TELHA="#ffc49c"
-PAINEL="#133136"
-LINHA="#3f6260"
+PAPEL = "#f9f5e9"
+MENTA = "#a9f2d1"
+AMBAR = "#ffca8b"
+NEVOA = "#d4e9e1"
+TINTA = "#143830"
+SUBTEXTO = "#3d645a"
+VERDE = "#21654f"
+LINHA = "#bed2c5"
+CARTAO = "#fff9ec"
+CATEGORIAS = (
+    ("#ffe2c0", "#8b4826"),
+    ("#d6edde", "#265f4d"),
+    ("#e3e5fa", "#454e88"),
+    ("#f7e7a7", "#6b561c"),
+)
 
 
 def decimal(v):
@@ -87,14 +94,14 @@ class Episodio:
             raise ValueError('A redução excede a base. Confira dados e unidade.')
         self.total = abs(self.depois - self.antes)
         self.percentual = self.total / self.antes * 100 if self.antes else None
-        self.abre = 2.18
-        self.batidas = [3.0 + 1.06 * i for i in range(len(self.itens))]
-        self.revela = max(7.9, self.batidas[-1] + 1.65)
-        self.nquadros = round(max(12, self.revela + 4) * 30)
+        self.abre = 1.47
+        self.batidas = [2.70 + 1.22 * i for i in range(len(self.itens))]
+        self.revela = max(7.86, self.batidas[-1] + 1.5)
+        self.nquadros = round(max(12, self.revela + 3.7) * 30)
         self.duracao = self.nquadros / 30
 
     def estados(self, t):
-        ps = [fase(t, a, a + 0.34) for a in self.batidas]
+        ps = [fase(t, a, a + 0.64) for a in self.batidas]
         if self.casas == 0:
             ps = [float((it.valor * Decimal(str(p))).quantize(Decimal(1), rounding=ROUND_HALF_UP) / it.valor) for it, p in zip(self.itens, ps)]
         mudanca = sum((it.valor * Decimal(str(p)) for it, p in zip(self.itens, ps)))
@@ -145,202 +152,225 @@ class Arte:
         self.d.text(self.xy(x, y), t, fill=c, font=f, anchor=anc)
 
 
-def morfar(a, b, p):
-    return tuple((mistura(x, y, p) for x, y in zip(a, b)))
+def subir(t, inicio, duracao):
+    """Retorna a visibilidade e a distância vertical de uma entrada."""
+    p = fase(t, inicio, inicio + duracao)
+    return p, 20 * (1 - p)
 
 
 class Filme:
+    MODAL = (42, 287, 650, 960)
+
     def __init__(self, episodio, largura, cenario='bancada'):
         self.ep = episodio
         self.w = largura
         self.h = largura * 16 // 9
         self.pico = Pico(ATIVOS / 'pico')
-        opcoes = ['bancada', 'central']
-        self.fundos=[Image.open(ATIVOS/"cenarios"/(nome+".jpg")).convert("RGB").resize((self.w,self.h),Image.Resampling.LANCZOS)
-                     for nome in [cenario,next(x for x in opcoes if x!=cenario)]]
+        segundo = 'central' if cenario == 'bancada' else 'bancada'
+        self.fundos = [
+            Image.open(ATIVOS / 'cenarios' / (nome + '.jpg')).convert('RGB')
+            .resize((self.w, self.h), Image.Resampling.LANCZOS)
+            for nome in (cenario, segundo)
+        ]
+        self.escuro = ImageEnhance.Brightness(self.fundos[0]).enhance(0.62)
+        self.central = ImageEnhance.Brightness(self.fundos[1]).enhance(0.78)
 
-    def painel_celular(self, c, t):
-        e = self.ep
-        c.ret((84,348,379,867),19,"#254a46","#577970",2)
-        c.txt(107, 374, e.metrica, 27, NEVOA, maxw=245)
-        c.txt(104, 420, fmt(e.antes) + ' ' + e.unidade, 52, PAPEL, maxw=249)
-        c.ret((108,524,351,538),7,"#42625c")
-        end = 108 + 220 * fase(t, 0.1, 0.46)
-        if end > 109:
-            c.ret((108, 524, end, 538), min(7, (end - 108) / 2), AMBAR)
-        c.txt(108, 569, 'Em análise · ' + str(len(e.itens)) + (' itens' if len(e.itens) > 1 else ' item'), 21, NEVOA, maxw=245)
-        for i in range(min(len(e.itens), 4)):
-            v = fase(t, 0.2 + i * 0.075, 0.36 + i * 0.075)
-            if v <= 0.005:
-                continue
-            x = 109 + i * 57
-            y = round(10 * (1 - v))
-            c.ret((x,621+y,x+46,666+y),10,["#e1a170","#8fc8a1","#bbc1e1","#e2c987"][i])
-            c.ret((x+9,638+y,x+36,652+y),3,"#344b45")
-            c.ret((x+9,633+y,x+21,643+y),2,"#344b45")
-        apertado = fase(t, 2.06, 2.2)
-        c.ret((106,799+3*apertado,371,855),11,MENTA if apertado<.6 else "#ceeab4")
-        c.txt(236, 818 + 2 * apertado, 'Aplicar', 25, TINTA, True, 'mt', 217)
+    def quantidade(self, valor):
+        return self.ep.formatar(valor) + ' ' + self.ep.unidade
 
-    def dashboard(self, c, t, ps, atual):
+    def telefone(self, c, t):
         e = self.ep
-        c.txt(72, 355, e.metrica, 27, NEVOA, maxw=395)
-        c.txt(70, 398, e.formatar(atual) + ' ' + e.unidade, 62, PAPEL, maxw=530)
-        n = len(ps)
-        concl = sum((p > 0.999 for p in ps))
-        c.txt(640, 367, f'{concl}/{n}', 23, MENTA, True, 'rt', 87)
-        # Eixo começa em zero e mantém o mesmo máximo durante todo o clipe.
-        x0, x1, top, bottom = (116, 623, 533, 721)
+        c.ret((71,313,422,946),35,"#0b1b1b")
+        c.ret((52,292,412,926),36,"#192c2c", "#8dafa2", 2)
+        c.ret((70,311,394,903),24,"#234a41")
+        c.ret((182,326,277,334),4,"#81a398")
+        c.ret((91,380,373,602),20,"#10362e")
+        c.txt(110, 406, e.metrica, 25, NEVOA, maxw=243)
+        p, desloc = subir(t, 0.21, 0.34)
+        if p > 0:
+            c.txt(104, 473 + desloc, self.quantidade(e.antes), 68, PAPEL, maxw=251)
+        c.ret((112,557,352,569),6,"#385c50")
+        if p > .01:
+            c.ret((112,557,112+240*p,569),min(6,120*p), AMBAR)
+        for i, (bg, ink) in enumerate(CATEGORIAS[:len(e.itens)]):
+            x = 100 + i * 66
+            _, dy = subir(t, 0.30 + i * 0.08, 0.30)
+            c.ret((x,643+dy,x+55,698+dy),13,bg)
+            if i % 2:
+                c.el(x+27,670+dy,10,10,None,ink,3)
+                c.el(x+27,670+dy,2,2,ink)
+            else:
+                c.ret((x+13,663+dy,x+42,681+dy),3,ink)
+                c.ret((x+13,657+dy,x+26,667+dy),2,ink)
+        pressionado = pico(t, e.abre - 0.05, e.abre, e.abre + 0.12, e.abre + 0.23)
+        c.ret((100,798+4*pressionado,391,858),13,MENTA if pressionado < 0.3 else AMBAR)
+        c.txt(242, 828 + pressionado * 2, 'Ver detalhes', 27, TINTA, True, 'mm')
+        impacto = pico(t, e.abre - .02, e.abre + .07, e.abre + .10, e.abre + .24)
+        if impacto > 0.03:
+            raio = 5 + impacto * 24
+            c.el(386,831,raio,raio,None,AMBAR,3)
+
+    def cabecalho(self, c, t, fim):
+        e = self.ep
+        etapa = fase(t, e.abre, e.abre + 0.24)
+        titulo_ = e.abertura if etapa < .5 else (e.encerramento if fim > .5 else e.analise)
+        cor = AMBAR if etapa < .5 else MENTA
+        origem = 'Simulação' if 'simul' in e.origem.casefold() else e.origem
+        c.txt(46, 70, e.nome.upper(), 20, NEVOA, maxw=335)
+        c.ret((410,54,648,94),15,"#214339","#3e6c5b")
+        c.el(428,74,4,4,AMBAR)
+        c.txt(446, 74, origem, 19, PAPEL, True, 'lm', 177)
+        intro = fase(t, 0, 0.19)
+        c.txt(42, 117 + 9*(1-intro), titulo_[0], 62, PAPEL, maxw=606)
+        c.txt(42, 188 + 9*(1-intro), titulo_[1], 65, cor, maxw=606)
+
+    def grafico(self, c, ps):
+        e = self.ep
+        x0, x1, y0, y1 = 133, 601, 554, 663
         teto = max(e.antes, e.depois, Decimal('.01'))
 
-        def ey(v):
-            return bottom - float(v / teto) * (bottom - top)
-        meio = (teto / 2).quantize(Decimal(1), rounding=ROUND_HALF_UP) if e.casas == 0 else teto / 2
-        marcas_eixo = list(dict.fromkeys([Decimal(0), meio, teto]))
-        for val in marcas_eixo:
-            y = ey(val)
-            c.linha([(x0,y),(x1,y)],"#365654",1)
-            c.txt(101, y, fmt(val), 18, NEVOA, False, 'rm', 54)
-        coords = [(x0, ey(e.antes))]
-        acc = e.antes
-        for i, p in enumerate(ps):
-            if p <= 0:
-                break
-            prev = coords[-1]
-            destino = x0 + (i + 1) * (x1 - x0) / n
-            y = ey(acc + e.sinal * e.itens[i].valor * Decimal(str(p)))
-            coords.append((mistura(prev[0], destino, p), y))
-            acc += e.sinal * e.itens[i].valor
-        if len(coords) > 1:
-            c.poly([(x0,bottom),*coords,(coords[-1][0],bottom)],"#234b43")
-            for val in marcas_eixo:
-                y = ey(val)
-                c.linha([(x0,y),(x1,y)],"#365654",1)
-            c.linha(coords, MENTA, 4)
-        for j, (x, y) in enumerate(coords):
-            c.el(x, y, 4.5, 4.5, MENTA)
-        x, y = coords[-1]
-        pulso = max((max(0, 1 - abs(t - a - 0.23) / 0.29) for a in e.batidas), default=0)
-        if pulso > 0.02:
-            c.el(x,y,8+7*pulso,8+7*pulso,None,"#619c83",2)
-        c.el(x, y, 7.5, 7.5, AMBAR)
-        c.txt(x0, 742, 'Início', 19, NEVOA, False, 'lt')
-        c.txt(x1, 742, 'Após ' + str(n) + (' itens' if n > 1 else ' item'), 19, NEVOA, False, 'rt', 174)
-        c.linha([(72,789),(646,789)],"#365654",1)
-        c.txt(72, 806, 'Variação acumulada', 20, NEVOA)
-        c.txt(645, 808, e.formatar(abs(atual - e.antes)) + ' ' + e.unidade, 23, MENTA, True, 'rt', 213)
+        def altura(valor):
+            return y1 - float(valor / teto) * (y1 - y0)
 
-    def resultado(self, c):
+        c.linha([(x0,y0),(x1,y0)],LINHA,1)
+        c.linha([(x0,y1),(x1,y1)],LINHA,2)
+        c.txt(120, y0, e.formatar(teto), 19, SUBTEXTO, False, 'rm', 52)
+        c.txt(120, y1, '0', 19, SUBTEXTO, False, 'rm')
+        coord = [(x0, altura(e.antes))]
+        acumulado = e.antes
+        for i, andamento in enumerate(ps):
+            if andamento <= 0:
+                break
+            valor = acumulado + e.sinal * e.itens[i].valor * Decimal(str(andamento))
+            x = mistura(coord[-1][0], x0 + (i+1)*(x1-x0)/len(ps), andamento)
+            coord.append((x, altura(valor)))
+            acumulado += e.sinal * e.itens[i].valor
+        if len(coord) > 1:
+            c.poly([(x0,y1), *coord, (coord[-1][0],y1)],"#d7e9d9")
+            c.linha(coord, VERDE, 5)
+        for x, y in coord[:-1]:
+            c.el(x,y,4,4,VERDE)
+        x, y = coord[-1]
+        c.el(x,y,10,10,CARTAO,VERDE,4)
+
+    def etapa(self, c, t, index):
         e = self.ep
-        c.txt(76, 366, e.resultado, 29, NEVOA, maxw=545)
-        c.txt(70, 419, fmt(e.total) + ' ' + e.unidade, 81, MENTA, maxw=545)
-        if e.percentual is not None:
-            c.ret((77,560,633,618),13,"#244940","#46695b")
-            c.txt(94, 581, fmt(e.percentual, 1) + '% do valor inicial', 27, PAPEL, True, 'lt', 516)
-        labels = [('Antes', e.antes, AMBAR), ('Depois', e.depois, MENTA)]
-        lim = max(e.antes, e.depois, Decimal('.01'))
-        for i, (nome, val, cor) in enumerate(labels):
-            y = 659 + 74 * i
-            c.txt(77, y, nome, 22, NEVOA, False, 'lt')
-            c.txt(632, y - 2, fmt(val) + ' ' + e.unidade, 25, PAPEL, True, 'rt', 245)
-            c.ret((78,y+34,632,y+44),5,"#365651")
-            end = 78 + 554 * float(val / lim)
-            if end >= 79:
-                c.ret((78, y + 34, end, y + 44), min(5, (end - 78) / 2), cor)
+        if index < 0:
+            c.ret((70,710,620,827),17,"#ebeee0")
+            c.txt(91, 747, 'Ponto de partida', 31, TINTA)
+            c.txt(92, 789, 'Cada item altera este valor.', 23, SUBTEXTO, False)
+            return
+
+        p, dy = subir(t, e.batidas[index], 0.19)
+        cor, tinta = CATEGORIAS[index % len(CATEGORIAS)]
+        c.ret((70+24*(1-p),710+dy,620,827+dy),17,cor)
+        item = e.itens[index]
+        sinal = '–' if e.sinal < 0 else '+'
+        c.txt(92, 739+dy, item.nome, 31, tinta, maxw=301)
+        etiqueta = f'Item {index+1} de {len(e.itens)}'
+        c.txt(94, 790+dy, etiqueta, 22, tinta, False)
+        c.txt(601, 769+dy, sinal+self.quantidade(item.valor), 36, tinta, True, 'rm', 178)
+
+    def resumo(self, c, t):
+        e = self.ep
+        d = t - e.revela
+        p, dy = subir(d, 0.12, 0.25)
+        if p > 0:
+            c.txt(71, 424+dy, e.resultado, 27, SUBTEXTO, maxw=530)
+            c.txt(65, 465+dy, self.quantidade(e.total), 104, VERDE, maxw=548)
+        if e.percentual is not None and d > .47:
+            _, dy = subir(d, .47, .27)
+            sinal = '–' if e.sinal < 0 else '+'
+            c.ret((74,600+dy,616,662+dy),14,"#d5ecda")
+            c.txt(91, 631+dy, sinal+fmt(e.percentual,1)+'% sobre o valor inicial', 26, VERDE, True, 'lm', 510)
+        teto = max(e.antes, e.depois, Decimal('.01'))
+        for i, (rotulo, valor, cor) in enumerate((
+            ('Antes',e.antes,"#b76c37"), ('Depois',e.depois,VERDE)
+        )):
+            entrada = .41 + .42*i
+            if d <= entrada:
+                continue
+            y = 705 + 104*i
+            c.txt(75,y,rotulo,25,TINTA)
+            c.txt(617,y+13,self.quantidade(valor),29,TINTA,True,'rm',301)
+            c.ret((76,y+44,617,y+61),7,"#dce5d7")
+            largura = 540*float(valor/teto)*fase(d,entrada,entrada+.39)
+            if largura > 0.6:
+                c.ret((76,y+44,76+largura,y+61),min(7,largura/2),cor)
+
+    def modal(self, im, t, abertura, ps, atual):
+        e = self.ep
+        cartao = Image.new('RGBA', im.size)
+        c = Arte(cartao)
+        x0,y0,x1,y1 = self.MODAL
+        c.ret(self.MODAL,32,CARTAO,"#c4d9ca",2)
+        final = t >= e.revela
+        rotulo = 'Resumo da medição' if final else 'Detalhes da medição'
+        cor = "#d5ecda" if final else "#dde9e2"
+        c.ret((68,311,622,391),18,cor)
+        c.el(95,351,9,9,VERDE)
+        c.txt(117,351,rotulo,26,TINTA,True,'lm',435)
+        if final:
+            self.resumo(c,t)
+        else:
+            c.txt(71, 417, e.metrica, 24, SUBTEXTO, maxw=410)
+            c.txt(68, 453, self.quantidade(atual), 65, TINTA, maxw=558)
+            self.grafico(c, ps)
+            index = sum(t >= batida for batida in e.batidas) - 1
+            self.etapa(c, t, index)
+            c.txt(73,865,'Variação acumulada',23,SUBTEXTO)
+            c.txt(618,876,self.quantidade(abs(atual-e.antes)),28,VERDE,True,'rm',230)
+            for i, andamento in enumerate(ps):
+                passo = 546 / len(ps)
+                x = 73 + passo*i
+                c.ret((x,921,x+passo-8,931),5,"#dee8dc")
+                progresso = (passo-8)*andamento
+                if progresso > .5:
+                    c.ret((x,921,x+progresso,931),min(5,progresso/2),VERDE)
+        crop = cartao.crop(c.box(self.MODAL))
+        escala = .88 + .12*abertura + .018*math.sin(math.pi*abertura)
+        largura, altura = (round(d*escala) for d in crop.size)
+        if escala != 1:
+            crop = crop.resize((largura, altura), Image.Resampling.LANCZOS)
+        cx = round((x0+x1)*c.s/2 - largura/2)
+        cy = round((y0+y1)*c.s/2 - altura/2 + 30*(1-abertura)*c.s)
+        if abertura < 1:
+            crop.putalpha(crop.getchannel('A').point(lambda a: round(a*abertura)))
+        sombra = Image.new('RGBA', crop.size)
+        ImageDraw.Draw(sombra).rounded_rectangle(
+            (0, 0, largura-1, altura-1), radius=round(30*c.s), fill=(8, 24, 23, round(170*abertura))
+        )
+        pos_sombra = (cx + round(8*c.s), cy + round(15*c.s))
+        im.paste(sombra, pos_sombra, sombra)
+        im.paste(crop,(cx,cy),crop)
 
     def quadro(self, t):
         e = self.ep
-        expand = fase(t, e.abre, e.abre + 0.34)
-        revela = fase(t, e.revela, e.revela + 0.28)
-        fundof = expand * (1 - revela)
-        if fundof <= 0:
-            im = self.fundos[0].copy()
-        elif fundof >= 1:
-            im = self.fundos[1].copy()
-        else:
-            im = Image.blend(self.fundos[0], self.fundos[1], fundof)
+        abertura = fase(t, e.abre, e.abre + .31)
+        troca = fase(t, e.abre + .23, e.abre + .65)
+        fim = fase(t, e.revela, e.revela + .24)
+        fundo = self.fundos[0] if abertura == 0 else Image.blend(self.fundos[0], self.escuro, abertura)
+        im = Image.blend(fundo, self.central, troca*.82)
         c = Arte(im)
-        s = c.s
-        etiqueta = 'SIMULAÇÃO' if 'simul' in e.origem.casefold() else 'FONTE · ' + e.origem
-        ew = 170 if etiqueta == 'SIMULAÇÃO' else 271
-        c.ret((657-ew,54,665,98),18,"#213c38","#4d6c5b")
-        c.el(678 - ew, 76, 4.2, 4.2, AMBAR)
-        c.txt((674 - ew + 650) / 2 + 6, 76, etiqueta, 16, AMBAR, True, 'mm', ew - 37)
-        c.txt(56, 77, e.nome.upper(), 18, NEVOA, True, 'lm', 510 - ew + 48)
-        grupos = [(e.abertura, 1 - fase(t, e.abre - 0.13, e.abre + 0.04), AMBAR), (e.analise, fase(t, e.abre + 0.03, e.abre + 0.26) * (1 - fase(t, e.revela - 0.12, e.revela + 0.04)), MENTA), (e.encerramento, fase(t, e.revela + 0.02, e.revela + 0.24), MENTA)]
-        for titulo_, p, acent in grupos:
-            if p <= 0:
-                continue
-            overlay = im if p >= 0.999 else im.copy()
-            cc = Arte(overlay)
-            y = 9 * (1 - p)
-            cc.txt(53, 121 + y, titulo_[0], 59, PAPEL, True, 'lt', 605)
-            cc.txt(51, 192 + y, titulo_[1], 67, acent, True, 'lt', 612)
-            if overlay is not im:
-                im = Image.blend(im, overlay, p)
-                c = Arte(im)
-        card = morfar((66, 312, 397, 910), (44, 318, 676, 859), expand)
-        if expand < 0.95:
-            c.ret((card[0]+10,card[1]+10,card[2]+12,card[3]+12),28,"#152725")
-        c.ret(card,round(mistura(34,24,expand)),PAINEL,"#67887a",2)
-        if expand < 0.52:
-            c.ret((191,328,259,333),2,"#7b9487")
-        fases = [1 - fase(t, e.abre - 0.05, e.abre + 0.12), fase(t, e.abre + 0.12, e.abre + 0.36) * (1 - fase(t, e.revela - 0.04, e.revela + 0.11)), fase(t, e.revela + 0.09, e.revela + 0.3)]
+        base_telefone = im if abertura == 0 else im.copy()
+        self.telefone(Arte(base_telefone), t)
+        if abertura > 0:
+            im = Image.blend(im, base_telefone, 1 - .82*abertura)
+            c = Arte(im)
+        self.cabecalho(c, t, fim)
         ps, atual = e.estados(t)
-        for i, alpha in enumerate(fases):
-            if alpha <= 0:
-                continue
-            cena = im if alpha >= 0.999 else im.copy()
-            if i == 0:
-                self.painel_celular(Arte(cena), t)
-            elif i == 1:
-                self.dashboard(Arte(cena), t, ps, atual)
-            else:
-                self.resultado(Arte(cena))
-            if cena is not im:
-                im = Image.blend(im, cena, alpha)
-                c = Arte(im)
-        if expand > 0.9:
-            # O registro aparece fora da área dos eixos e da mão do mascote.
-            ativos = [j for j, tempo in enumerate(e.batidas) if t >= tempo]
-            if revela > 0.5:
-                rot = e.origem
-                valor = 'Base do cálculo'
-            elif ativos:
-                it = e.itens[ativos[-1]]
-                rot = it.nome
-                valor = ('–' if e.sinal < 0 else '+') + fmt(it.valor) + ' ' + e.unidade
-            else:
-                rot = 'Medição inicial'
-                valor = fmt(e.antes) + ' ' + e.unidade
-            c.ret((49,887,373,992),16,"#183835","#547468")
-            c.txt(68, 906, rot, 23, PAPEL, True, 'lt', 276)
-            c.txt(69, 946, valor, 19, MENTA, False, 'lt', 285)
-        ox = mistura(325, 438, expand)
-        oy = mistura(580, 820, expand)
-        k = mistura(0.98, 0.69, expand)
-        toque = pico(t, 1.68, 2.12, 2.25, 2.56)
-        aponta = pico(t, 2.68, 3.04, e.revela - 0.36, e.revela)
-        alegria = pico(t, e.revela + 0.45, e.revela + 0.76, e.revela + 1.03, e.revela + 1.6)
-        anim_salto = math.sin(math.pi * limitar((t - e.revela - 0.5) / 0.42)) * 13
-        # A sombra encolhe durante o salto. O corpo respira sem arrastar os pés.
-        c.el(ox+190*k,oy+356*k,65*k-anim_salto*.35,6*k,"#182d2d")
-        olhar = toque + aponta * (-1.0 + (1.55 if e.sinal < 0 else -1.55) * sum(ps) / len(ps))
-        self.pico.desenhar(im, t, complex(ox * s, oy * s), k * s, toque, aponta, alegria, olhar, salto=anim_salto)
-        c = Arte(im)
-        if t < e.abre:
-            legenda = 'Tudo começa com ' + fmt(e.antes) + ' ' + e.unidade + '.'
-        elif t < e.batidas[0]:
-            legenda = 'Vamos medir cada etapa.'
-        elif t < e.batidas[-1] + 0.55:
-            i = max((j for j, tempo in enumerate(e.batidas) if t >= tempo))
-            legenda = ('O total cai ' if e.sinal < 0 else 'O total sobe ') + fmt(e.itens[i].valor) + ' ' + e.unidade + '.'
-        elif t < e.revela:
-            legenda = 'A última medição fechou.'
-        elif t < e.revela + 1.7:
-            legenda = 'Os itens somam ' + fmt(e.total) + ' ' + e.unidade + '.'
-        else:
-            legenda = 'De ' + fmt(e.antes) + ' para ' + fmt(e.depois) + ' ' + e.unidade + '.'
-        c.ret((44,1087,676,1172),16,"#102c2d","#36554d")
-        c.txt(360, 1127, legenda, 29, PAPEL, True, 'mm', 576)
+        # A pata aciona o botão e o mascote recua para o canto inferior.
+        escala = mistura(.98,.69,abertura)
+        ox, oy = mistura(327,425,abertura), mistura(582,894,abertura)
+        toque = pico(t, e.abre-.50, e.abre-.03, e.abre+.06, e.abre+.32)
+        batida = max(pico(t,a-.08,a+.10,a+.29,a+.62) for a in e.batidas)
+        aponta = batida*abertura
+        alegria = pico(t,e.revela+.95,e.revela+1.21,e.revela+1.46,e.revela+2.10)
+        salto = math.sin(math.pi*limitar((t-e.revela-.94)/.47))*16
+        c.el(ox+190*escala,oy+356*escala,58*escala,5*escala,"#143330")
+        olhar = toque + aponta*(.65-.42*sum(ps)/len(ps))
+        self.pico.desenhar(im,t,complex(ox*c.s,oy*c.s),escala*c.s,
+                           toque,aponta,alegria,olhar,salto)
+        if abertura > 0:
+            self.modal(im,t,abertura,ps,atual)
         return im
